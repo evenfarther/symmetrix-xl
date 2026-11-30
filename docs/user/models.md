@@ -105,7 +105,7 @@ Artifact provenance is per component: the full MH-1 plugin and every product
 layer M0/M1 module independently report `prebuilt`, `cache`, or `runtime`
 origin. An installed M module can be reused by both model families without
 implying that the full MH-1 program was prebuilt. Device composition uses module
-ABI v5/plan v6/JIT generation 20; the host plugin uses ABI v7.
+ABI v5/plan v7/JIT generation 20; the host plugin uses ABI v7.
 
 Compact Symmetrix-XL JSON is the preferred interchange format. Loading an
 ordinary MACE checkpoint can require the optional `mace-torch` dependency.

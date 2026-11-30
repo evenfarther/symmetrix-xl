@@ -103,7 +103,7 @@ device schedule advertises alias safety: exact input/output or
 input/input-adjoint aliases are rejected before launch.
 
 The current model-specific device module is **ABI v5**, paired with launch-plan
-schema `/6`, plan version 6, and JIT generation 20. Common device M0/M1 modules
+schema `/7`, plan version 7, and JIT generation 20. Common device M0/M1 modules
 retain their separately versioned operator ABI. Host ABIs v3-v6 are historical
 or private compatibility layouts: the public loaders fail closed
 for v5 and v6, and the frontend prepares v7 only. They must not be described as

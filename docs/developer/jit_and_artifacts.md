@@ -41,7 +41,7 @@ product contract follows the normal cache/runtime path.
 Current device product modules use common operator ABI v3 and production
 schedule `chunk32`. The experimental `tiled128x4-v1` schedule is disabled and
 unqualified. The nonlinear device module uses version 5 and launch plan version
-6; the current host plugin ABI is v7; generated artifacts are JIT generation
+7; the current host plugin ABI is v7; generated artifacts are JIT generation
 20. Loaders fail closed on a retired
 generation, ABI, module or plan version, wrong layer/stage, precision, target,
 schedule, topology, or partial module set. The generation-18 monolithic MH-1
@@ -56,7 +56,7 @@ No device schedule advertises alias safety; loaders reject exact input/output
 or input/input-adjoint aliases before launch.
 
 Release records are generation-strict rather than compatibility records: they
-must identify launch-plan schema `/6` and version 6, device module ABI 5, JIT
+must identify launch-plan schema `/7` and version 7, device module ABI 5, JIT
 generation 20, and `split_phase_composition=true`. The retired generation-18
 `external_product` flag is not accepted as a substitute. Each product record
 also binds `coefficient_count = term_count * channels`; absent manifest fields

@@ -507,7 +507,7 @@ def _configure_mh1_product_route(calculator, route):
     ):
         raise RuntimeError(
             "generated MH-1 artifact does not satisfy the generation-20 release "
-            "contract (device module ABI 5, launch-plan schema/version 6, and "
+            "contract (device module ABI 5, launch-plan schema/version 7, and "
             "split_phase_composition=true are required)"
         )
     split_phase_composition = True
