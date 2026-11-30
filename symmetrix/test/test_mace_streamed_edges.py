@@ -1987,6 +1987,79 @@ def test_selected_implementation_id_follows_the_dispatch_not_the_readiness_flags
     assert evaluator.standard_m0_module_forward_launch_count == launches
 
 
+@pytest.mark.parametrize("dtype,tolerance", (("float32", 4e-5), ("float64", 3e-10)))
+def test_prepared_atom_forces_by_ownership_carry_no_state(
+    scalar_standard_model_path, monkeypatch, tmp_path, dtype, tolerance
+):
+    """Prepared graphs assemble atom forces by ownership, not by atomic scatter.
+
+    The source pass stores every atom's slot, so the zero fill is gone: a reused
+    evaluator must agree bit for bit with a fresh one on every frame, including
+    a rebuilt graph, a larger one, and one with an isolated atom, whose force
+    must read exactly zero. The reference routing's scatter agrees within
+    rounding.
+    """
+
+    _require_execution_fixed_weight_backend()
+    if _kokkos_execution_space() == "Cuda":
+        pytest.skip("CUDA keeps the scatter until its gather is measured")
+    if getattr(native_symmetrix, "_metal_supported", lambda: False)():
+        pytest.skip("the Metal build keeps its host scatter")
+    monkeypatch.setenv("SYMMETRIX_JIT_CACHE", str(tmp_path / "jit-cache"))
+
+    def evaluate(calc, atoms):
+        calc.calculate(atoms, properties=["energy", "forces", "stress"])
+        return {
+            name: np.array(calc.results[name], copy=True)
+            for name in ("energy", "forces", "stress")
+        }
+
+    first = _small_structure()
+    first.set_pbc(True)
+    moved = first.copy()
+    moved.positions[0] += [0.6, -0.3, 0.2]
+    larger = first * (2, 1, 1)
+    larger.positions += 0.05 * np.sin(np.arange(larger.positions.size)).reshape(-1, 3)
+    isolated = first.copy()
+    isolated.set_cell([30.0, 30.0, 30.0])
+    isolated += Atoms("N", positions=[[18.0, 18.0, 18.0]])
+    sub_skin = first.copy()
+    sub_skin.positions[0, 0] += 0.02
+    frames = (first, sub_skin, moved, larger, isolated, first)
+
+    reused = Symmetrix(
+        scalar_standard_model_path,
+        dtype=dtype,
+        streamed_edges="direct",
+        neighbor_skin=0.5,
+    )
+    evaluator = reused.evaluator
+    for index, atoms in enumerate(frames, start=1):
+        ours = evaluate(reused, atoms)
+        assert evaluator.atom_force_gather_count == index
+        if atoms is sub_skin:
+            assert reused.neighbor_cache_reuse_count == 1
+        assert evaluator.atom_force_scatter_count == 0
+        fresh = Symmetrix(
+            scalar_standard_model_path, dtype=dtype, streamed_edges="direct"
+        )
+        expected = evaluate(fresh, atoms)
+        assert fresh.evaluator.atom_force_gather_count == 1
+        for name in expected:
+            np.testing.assert_array_equal(ours[name], expected[name])
+        if atoms is isolated:
+            assert np.all(ours["forces"][-1] == 0.0)
+        reference = Symmetrix(
+            scalar_standard_model_path, dtype=dtype, streamed_edges="reference"
+        )
+        theirs = evaluate(reference, atoms)
+        assert reference.evaluator.atom_force_gather_count == 0
+        for name in theirs:
+            np.testing.assert_allclose(
+                ours[name], theirs[name], rtol=0.0, atol=tolerance
+            )
+
+
 def test_r0_reporting_follows_actual_dispatch_with_a_loaded_module(
     scalar_standard_model_path,
 ):

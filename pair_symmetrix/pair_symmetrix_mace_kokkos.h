@@ -111,6 +111,8 @@ class PairSymmetrixMACEKokkos : public Pair, public KokkosBase {
   double execution_mpi_hidden_state_forward_calls = 0.0;
   double execution_mpi_hidden_state_reverse_calls = 0.0;
   double execution_graph_rebuild_count = 0.0;
+  double execution_force_gather_count = 0.0;
+  double execution_force_scatter_count = 0.0;
   double execution_geometry_refresh_count = 0.0;
   double execution_geometry_only_update_count = 0.0;
   double execution_h1_allocation_count = 0.0;
@@ -120,6 +122,7 @@ class PairSymmetrixMACEKokkos : public Pair, public KokkosBase {
   bool electric_field_set;
   std::unique_ptr<MACEKokkos<Precision>> mace;
   Kokkos::View<int*> mace_types;
+  bool use_atom_force_gather(int num_sources, int num_edges) const;
   Kokkos::View<double*> electric_field;
   Kokkos::View<Precision***,Kokkos::LayoutRight> H1, H1_adj;
 

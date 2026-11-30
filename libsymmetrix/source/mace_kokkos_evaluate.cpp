@@ -56,6 +56,7 @@ void MACEKokkos<Precision>::reduce_node_forces(
     if (atom_forces.extent(0) != 3*static_cast<std::size_t>(num_nodes))
         Kokkos::realloc(atom_forces, 3*static_cast<std::size_t>(num_nodes));
     Kokkos::deep_copy(factorized_execution_space, atom_forces, 0.0);
+    atom_force_scatter_count += 1;
     const auto reduced_forces = atom_forces;
     const auto directed_forces = node_forces;
     const int num_edges = static_cast<int>(edge_sources.extent(0));
@@ -139,10 +140,42 @@ void MACEKokkos<Precision>::reduce_prepared_node_forces(
             static_cast<int>(execution_prepared_node_types.extent(0)));
         return;
     }
+    const int num_nodes =
+        static_cast<int>(execution_prepared_node_types.extent(0));
+    const std::size_t num_edges = execution_prepared_neigh_indices.extent(0);
+    // Every receiver is its own atom here, and the direct source list covers
+    // every atom, so the source pass stores each slot and no fill is needed.
+    if (num_nodes > 0 && symmetrix::execution::atom_force_gather_admits(
+            atom_force_gather_enabled,
+            execution_direct_source_offsets.extent(0),
+            execution_direct_source_edges.extent(0),
+            static_cast<std::size_t>(num_nodes), num_edges)
+        && streamed_first_neigh.extent(0)
+            == static_cast<std::size_t>(num_nodes)
+        && execution_prepared_num_neigh.extent(0)
+            == static_cast<std::size_t>(num_nodes)
+        && node_forces.extent(0) >= 3*num_edges) {
+        if (atom_forces.extent(0) != 3*static_cast<std::size_t>(num_nodes))
+            Kokkos::realloc(atom_forces, 3*static_cast<std::size_t>(num_nodes));
+        const symmetrix::execution::FlatAtomForces<decltype(atom_forces)>
+            reduced_forces{atom_forces};
+        symmetrix::execution::launch_atom_force_sources(
+            "MACEKokkos::gather_source_atom_forces",
+            factorized_execution_space, num_nodes, node_forces,
+            execution_direct_source_offsets, execution_direct_source_edges,
+            Kokkos::View<const int*>(), reduced_forces,
+            symmetrix::execution::AtomForceWrite::store);
+        symmetrix::execution::launch_atom_force_receivers(
+            "MACEKokkos::gather_receiver_atom_forces",
+            factorized_execution_space, num_nodes, node_forces,
+            streamed_first_neigh, execution_prepared_num_neigh,
+            Kokkos::View<const int*>(), reduced_forces);
+        atom_force_gather_count += 1;
+        compose_model_forces(num_nodes);
+        return;
+    }
     reduce_node_forces(
-        static_cast<int>(execution_prepared_node_types.extent(0)),
-        execution_edge_receivers,
-        execution_prepared_neigh_indices);
+        num_nodes, execution_edge_receivers, execution_prepared_neigh_indices);
 }
 
 template <typename Precision>

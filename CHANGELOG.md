@@ -78,6 +78,9 @@ All notable changes to Symmetrix-XL are documented in this file.
   atom energies); `np.sum` and the calculator's FP64 energy sum are unchanged.
   On a 135,000-atom frame the result marshalling of a call (reductions
   excluded) falls from 3.7 ms to 0.3 ms (one CPU thread).
+- Prepared graphs on HIP and CPU assemble atom forces by source and receiver
+  ownership in ASE and the LAMMPS Kokkos pair style. For a fixed graph and
+  fixed edge forces, the atom-force sum repeats in a fixed order.
 
 ## 0.2.0 - 2026-11-17
 

@@ -60,6 +60,8 @@ try:
         order = np.argsort(ids)
         record[label] = {
             "pe": lmp.get_thermo("pe"),
+            "force_gathers": lmp.extract_pair("symmetrix_force_gather_count"),
+            "force_scatters": lmp.extract_pair("symmetrix_force_scatter_count"),
             "forces": forces[order].tolist(),
             "types": types[order].tolist(),
         }
@@ -216,6 +218,55 @@ def host_artifact_path(compact_model_path, jit_cache, kokkos_api):
     path = Path(completed.stdout.strip().splitlines()[-1])
     assert path.is_file(), completed.stdout
     return path
+
+
+@pytest.fixture(scope="module")
+def direct_force_artifact(request, compact_model_path, jit_cache, kokkos_api):
+    if not _device_kokkos(kokkos_api):
+        return f"jit_host_artifact {request.getfixturevalue('host_artifact_path')}"
+    if not os.environ.get("SYMMETRIX_LAMMPS_KOKKOS_GPUS"):
+        pytest.skip("set SYMMETRIX_LAMMPS_KOKKOS_GPUS for a device force-assembly test")
+    backend = "hip" if "hip" in kokkos_api else "cuda"
+    completed = _prepare_artifact(
+        [
+            "symmetrix.cli.prepare_jit_device_artifact",
+            "--model",
+            str(compact_model_path),
+            "--precision",
+            "float64",
+            "--backend",
+            backend,
+            "--lammps-arguments",
+        ],
+        jit_cache,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return completed.stdout.strip().splitlines()[-1]
+
+
+def _assert_force_assembly(result, kokkos_api):
+    for stage in ("initial", "final"):
+        record = result[stage]
+        if "cuda" in kokkos_api:
+            assert record["force_gathers"] == 0
+            assert record["force_scatters"] > 0
+        else:
+            assert record["force_gathers"] > 0
+            assert record["force_scatters"] == 0
+
+
+def test_direct_message_passing_uses_the_backend_force_assembly(
+    tmp_path, compact_model_path, direct_force_artifact, kokkos_api
+):
+    style = (
+        "symmetrix/mace mpi_message_passing streamed_edges direct "
+        f"profile speed {direct_force_artifact}"
+    )
+    result = _run_case(
+        tmp_path, "force-assembly-mpi", compact_model_path, style, "array"
+    )
+    assert "resolved='direct'" in result["log_text"]
+    _assert_force_assembly(result, kokkos_api)
 
 
 def _kokkos_arguments():
@@ -664,15 +715,15 @@ fix             integrate all nve
 @pytest.mark.parametrize("wrapper", ["hybrid", "hybrid/overlay"])
 @pytest.mark.parametrize("streamed_edges", ["generic", "materialized", "direct"])
 def test_type_filtered_hybrid_list_matches_the_mace_only_deck(
-    request, tmp_path, compact_model_path, streamed_edges, wrapper
+    request, tmp_path, compact_model_path, streamed_edges, wrapper, kokkos_api
 ):
     # A type-filtered list skips the atoms of the other type, so receiver rows
     # and local atom indices differ before, between or after them. The MACE
     # atoms are within the cutoff of each other, so a neighbor taken by its
     # local index reads another receiver's features or an unwritten row.
     if streamed_edges == "direct":
-        artifact = request.getfixturevalue("host_artifact_path")
-        pair_style = _pair_style("direct", artifact)
+        artifact = request.getfixturevalue("direct_force_artifact")
+        pair_style = f"symmetrix/mace no_domain_decomposition streamed_edges direct profile speed {artifact}"
     else:
         pair_style = _pair_style(streamed_edges)
     label = f"filtered-{streamed_edges}-{wrapper.replace('/', '-')}"
@@ -688,6 +739,8 @@ def test_type_filtered_hybrid_list_matches_the_mace_only_deck(
         result = _case_result(f"{label}-{placement}", completed, log_text)
         assert result["natoms"] == len(_POSITIONS) + len(_DUMMY_POSITIONS)
         assert f"resolved='{streamed_edges}'" in log_text
+        if streamed_edges == "direct":
+            _assert_force_assembly(result, kokkos_api)
         for stage in ("initial", "final"):
             types = np.asarray(result[stage]["types"])
             forces = np.asarray(result[stage]["forces"])
