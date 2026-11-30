@@ -1691,7 +1691,7 @@ MH1CudaPluginV4 MH1CudaPluginV4::load_module(
         if(!split_phase)
             throw plugin_error(
                 path,
-                "generation-19 MH-1 modules require canonical common products");
+                "MH-1 modules require canonical common products");
         state->split_phase=split_phase;
         for(std::size_t index=0;index<interaction_count;++index) {
             const auto& value=interaction_plans.at(index);

@@ -132,11 +132,11 @@ Compilation or loading failure is fatal for direct execution. Set
 `SYMMETRIX_JIT_POLICY=none` only for diagnosis and select `non-compiled` when a
 compiler-free evaluation is intended.
 
-Generation-19 MH-1 device composition admits common operator ABI v3 with the
+MH-1 device composition admits common operator ABI v3 with the
 `chunk32` production schedule. `tiled128x4-v1` remains disabled and is not a
 production alternative. The model-specific device module is version 5 and its
 launch plan is version 6; the current host plugin ABI is v7. Release evidence
-requires plan schema `/6`, plan version 6, device ABI 5, generation 19, and
+requires plan schema `/6`, plan version 6, device ABI 5, generation 20, and
 `split_phase_composition=true`; the old `external_product` marker is not a
 release-compatible alias. Stale, incomplete, or partial identities are rejected
 rather than adapted. Common product buffers are disjoint. Device M0 uses

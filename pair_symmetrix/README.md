@@ -101,9 +101,9 @@ each file in its JIT cache entry:
 
 ```text
 pair_style symmetrix/mace/polar/float32/kk polar_electrostatics auto &
-           jit_host_artifact "/path/to/jit-cache/artifacts/<backbone entry>/jit_mh1_host_plugin_gen19_src<hash>.so" &
-           jit_product_artifact 0 "/path/to/jit-cache/artifacts/<layer 0 entry>/execution_m0_host_module_gen19_src<hash>.so" 8 &
-           jit_product_artifact 1 "/path/to/jit-cache/artifacts/<layer 1 entry>/execution_m0_host_module_gen19_src<hash>.so" 8
+           jit_host_artifact "/path/to/jit-cache/artifacts/<backbone entry>/jit_mh1_host_plugin_gen20_src<hash>.so" &
+           jit_product_artifact 0 "/path/to/jit-cache/artifacts/<layer 0 entry>/execution_m0_host_module_gen20_src<hash>.so" 8 &
+           jit_product_artifact 1 "/path/to/jit-cache/artifacts/<layer 1 entry>/execution_m0_host_module_gen20_src<hash>.so" 8
 pair_coeff * * /absolute/path/MACE-POLAR-1-M.json H O
 ```
 

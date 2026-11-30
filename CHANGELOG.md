@@ -4,6 +4,11 @@ All notable changes to Symmetrix-XL are documented in this file.
 
 ## 0.2.1 - Unreleased
 
+- Generated R1 reverse kernels reduce wave partials on one thread in the
+  existing butterfly order. Y-only packets skip inactive edges and omit
+  the trailing edge barrier. Regenerate cached execution artifacts for
+  generation 20.
+
 ## 0.2.0 - 2026-11-17
 
 ### Execution and JIT

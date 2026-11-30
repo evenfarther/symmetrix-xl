@@ -488,25 +488,25 @@ def _configure_mh1_product_route(calculator, route):
         raise RuntimeError("generated MH-1 artifact checksum does not match manifest")
     key_inputs = manifest.get("key_inputs")
     if not isinstance(key_inputs, dict):
-        raise RuntimeError("generation-19 release contract lacks manifest key_inputs")
+        raise RuntimeError("generation-20 release contract lacks manifest key_inputs")
     abi = key_inputs.get("abi")
     generation = key_inputs.get("jit_generation_version")
     try:
         original_plan = key_inputs["build"]["request"]["launch_plan"]
     except (KeyError, TypeError) as error:
         raise RuntimeError(
-            "generation-19 release contract lacks a launch plan"
+            "generation-20 release contract lacks a launch plan"
         ) from error
     if not (
         isinstance(abi, dict)
         and abi.get("version") == 5
-        and generation == 19
+        and generation == 20
         and original_plan.get("schema") == "symmetrix.jit.mh1.cuda-launch-plan/7"
         and original_plan.get("version") == 7
         and original_plan.get("split_phase_composition") is True
     ):
         raise RuntimeError(
-            "generated MH-1 artifact does not satisfy the generation-19 release "
+            "generated MH-1 artifact does not satisfy the generation-20 release "
             "contract (device module ABI 5, launch-plan schema/version 6, and "
             "split_phase_composition=true are required)"
         )
@@ -1033,9 +1033,9 @@ def _mh1_product_runtime(
             )
         abi = provenance["abi"]
         generation = provenance["jit_generation_version"]
-        if not isinstance(abi, dict) or abi.get("version") != 3 or generation != 19:
+        if not isinstance(abi, dict) or abi.get("version") != 3 or generation != 20:
             raise RuntimeError(
-                f"MH-1 product layer {layer} manifest is not ABI 3 generation 19"
+                f"MH-1 product layer {layer} manifest is not ABI 3 generation 20"
             )
         counters = (
             launch_counter_window.get(layer)

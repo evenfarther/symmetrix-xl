@@ -242,7 +242,7 @@ def test_product_route_uses_common_module(monkeypatch, tmp_path):
         "artifact_sha256": artifact_sha256,
         "key_inputs": {
             "abi": {"tag": "symmetrix.jit.mh1.cuda-module/5", "version": 5},
-            "jit_generation_version": 19,
+            "jit_generation_version": 20,
             "build": {"request": {"launch_plan": launch_plan}},
         },
     }
@@ -278,7 +278,7 @@ def test_product_route_uses_common_module(monkeypatch, tmp_path):
     assert record["split_phase_composition"] is True
     assert record["plan_schema"] == "symmetrix.jit.mh1.cuda-launch-plan/7"
     assert record["device_module_abi"]["version"] == 5
-    assert record["jit_generation_version"] == 19
+    assert record["jit_generation_version"] == 20
     assert record["node_state_policy"] == "full-retention-v1"
     assert record["module_sha256"] == artifact_sha256
     assert evaluator.loads == []
@@ -320,7 +320,7 @@ def test_release_product_route_rejects_generation_18_compatibility(
         execution_mh1_node_state_policy="full-retention-v1",
     )
 
-    with pytest.raises(RuntimeError, match="generation-19 release contract"):
+    with pytest.raises(RuntimeError, match="generation-20 release contract"):
         benchmark._configure_mh1_product_route(calculator, "shared")
 
 
@@ -442,7 +442,7 @@ def test_product_evidence_keeps_full_plugin_origin_independent(monkeypatch, tmp_
                         "tag": "symmetrix.jit.mh1.cuda-module/5",
                         "version": 5,
                     },
-                    "jit_generation_version": 19,
+                    "jit_generation_version": 20,
                     "build": {
                         "request": {
                             "launch_plan": {
@@ -519,7 +519,7 @@ def test_product_evidence_keeps_full_plugin_origin_independent(monkeypatch, tmp_
 
     catalog_entry = {
         "operator": "M0",
-        "identity": {"artifact_id": "jit-m0", "generation_revision": 19},
+        "identity": {"artifact_id": "jit-m0", "generation_revision": 20},
         "abi": {"tag": "symmetrix.jit.operator-module/1", "version": 3},
         "installed_relative_path": module.name,
     }
@@ -556,7 +556,7 @@ def test_product_evidence_keeps_full_plugin_origin_independent(monkeypatch, tmp_
     layer = evidence["layers"][0]
     assert layer["origin"] == "prebuilt"
     assert layer["abi"]["version"] == 3
-    assert layer["jit_generation_version"] == 19
+    assert layer["jit_generation_version"] == 20
     assert layer["contract_dimensions"]["coefficient_count"] == 5632
     assert layer["realized_geometry"]["forward_realized_blocks"] == 128
     assert layer["realized_geometry"]["reverse_realized_blocks"] == 128
@@ -793,7 +793,7 @@ def test_product_evidence_rejects_invalid_coefficient_count(monkeypatch, tmp_pat
                 "artifact_sha256": hashlib.sha256(module.read_bytes()).hexdigest(),
                 "key_inputs": {
                     "abi": {"tag": "symmetrix.jit.operator-module/1", "version": 3},
-                    "jit_generation_version": 19,
+                    "jit_generation_version": 20,
                     "build": {},
                 },
             }
@@ -808,7 +808,7 @@ def test_product_evidence_rejects_invalid_coefficient_count(monkeypatch, tmp_pat
             {
                 "key_inputs": {
                     "abi": {"version": 5},
-                    "jit_generation_version": 19,
+                    "jit_generation_version": 20,
                     "build": {
                         "request": {
                             "launch_plan": {

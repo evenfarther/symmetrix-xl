@@ -468,7 +468,7 @@ def validate_record(
     plugin = runtime.get("full_plugin")
     _require(isinstance(plugin, dict), "full-plugin evidence is missing")
     _require(plugin.get("abi", {}).get("version") == 5, "device module ABI is not 5")
-    _require(plugin.get("jit_generation_version") == 19, "JIT generation is not 19")
+    _require(plugin.get("jit_generation_version") == 20, "JIT generation is not 20")
     _require(
         plugin.get("launch_plan_schema") == "symmetrix.jit.mh1.cuda-launch-plan/7",
         "launch-plan schema is not /7",
@@ -539,7 +539,7 @@ def validate_record(
         _require(layer.get("schedule") == "chunk32", f"{label} schedule is not chunk32")
         _require(layer.get("abi", {}).get("version") == 3, f"{label} ABI is not 3")
         _require(
-            layer.get("jit_generation_version") == 19, f"{label} generation is not 19"
+            layer.get("jit_generation_version") == 20, f"{label} generation is not 20"
         )
         _require(
             layer.get("forward_launch_count") == expected_samples,

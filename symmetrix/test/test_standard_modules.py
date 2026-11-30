@@ -43,8 +43,8 @@ def test_generated_r0_device_abi_and_generation_revision_are_current():
     assert "SYMMETRIX_JIT_OPERATOR_M1_ACCUMULATE_INPUT_ADJOINT_V1" in abi
     assert '"symmetrix.jit.m1-host-plugin/2"' in m1_host_abi
     assert "symmetrix_jit_m1_host_plugin_query_v2" in m1_host_abi
-    assert "required_jit_generation_version = 19" in native_version
-    assert "JIT_GENERATION_VERSION = 19" in python_version
+    assert "required_jit_generation_version = 20" in native_version
+    assert "JIT_GENERATION_VERSION = 20" in python_version
     runtime = (NATIVE / "mace_kokkos_runtime.cpp").read_text()
     module_loader = (NATIVE / "mace_jit_operator_module.cpp").read_text()
     assert "&~SYMMETRIX_JIT_OPERATOR_M1_ACCUMULATE_INPUT_ADJOINT_V1" in module_loader

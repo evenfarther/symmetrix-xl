@@ -6929,6 +6929,7 @@ def _render_mh1_spline_r_gpu_programs(
             use_output_mask=use_output_mask,
             filter_inactive_edges=False,
             shared_source_features=shared_source_features,
+            retained_gradients=dialect.backend == "hip",
         )
         spline_helpers = render_gpu_spline_helpers(
             "SymmetrixJitMH1CudaSplineV5",
@@ -7311,9 +7312,7 @@ def jit_mh1_cuda_plugin_v4_metadata(
         "composed-v5-full-replay-v1",
         "composed-v5-grouped-pre-gate-replay-v2",
     ):
-        raise ValueError(
-            "generation-19 MH-1 modules expose only the composed node schedule"
-        )
+        raise ValueError("MH-1 modules expose only the composed node schedule")
     node = execution_mh1_node_program_metadata(
         normalized, backend="cuda", node_state_policy=node_state_policy
     )
@@ -10164,9 +10163,7 @@ def execution_mh1_cuda_module_v4_launch_plan(
         "composed-v5-full-replay-v1",
         "composed-v5-grouped-pre-gate-replay-v2",
     ):
-        raise ValueError(
-            "generation-19 MH-1 modules expose only the composed node schedule"
-        )
+        raise ValueError("MH-1 modules expose only the composed node schedule")
     projected = project_execution_mh1_v3_contract(normalized)
     resolved_forward = resolve_execution_mh1_cuda_forward_policy(
         projected, compute_capability, forward_policy

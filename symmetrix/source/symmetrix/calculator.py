@@ -3138,7 +3138,7 @@ class Symmetrix(Calculator):
                 )
                 if specialization == "mh1" and self.jit_compiler_backend != "nvrtc":
                     raise RuntimeError(
-                        "generation-19 MACE-MH-1 CUDA specialization requires "
+                        "MACE-MH-1 CUDA specialization requires "
                         "the composed NVRTC module; the retired monolithic "
                         "plugin renderer is unavailable"
                     )

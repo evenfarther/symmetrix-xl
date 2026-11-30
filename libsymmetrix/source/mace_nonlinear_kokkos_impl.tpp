@@ -2561,7 +2561,7 @@ void MaceBackboneKokkosT<Precision>::load_jit_mh1_cuda_plugin_v5(
 {
     if(launch_plan_json.empty())
         throw std::invalid_argument(
-            "Execution MH-1 generation-19 device modules require a launch plan.");
+            "Execution MH-1 device modules require a launch plan.");
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
     if constexpr(!device_execution_space<Kokkos::DefaultExecutionSpace>) {
         throw std::invalid_argument(
@@ -6379,7 +6379,7 @@ MaceBackboneKokkosT<Precision>::load_family_artifact(
             load_jit_mh1_host_plugin_v7(request.path);
     } else if(!request.path.empty()) {
         throw std::invalid_argument(
-            "Generation-19 device family artifacts require an explicit "
+            "Device family artifacts require an explicit "
             "launch plan and must use the v5 module loader.");
     }
     auto readiness=family_artifact_readiness();

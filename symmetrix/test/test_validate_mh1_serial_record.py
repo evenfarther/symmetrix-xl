@@ -70,7 +70,7 @@ def _record():
                         "manifest_sha256": "f" * 64,
                         "module_identity": "sha256:plugin-module",
                         "abi": {"version": 5},
-                        "jit_generation_version": 19,
+                        "jit_generation_version": 20,
                         "launch_plan_schema": "symmetrix.jit.mh1.cuda-launch-plan/7",
                         "launch_plan_version": 7,
                         "split_phase_composition": True,
@@ -95,7 +95,7 @@ def _record():
                             },
                             "schedule": "chunk32",
                             "abi": {"version": 3},
-                            "jit_generation_version": 19,
+                            "jit_generation_version": 20,
                             "forward_launch_count": 30,
                             "reverse_launch_count": 30,
                             "launch_counter_scope": {

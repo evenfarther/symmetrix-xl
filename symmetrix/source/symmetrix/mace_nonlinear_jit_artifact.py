@@ -172,7 +172,7 @@ def prepare_mh1_host_artifact(
         validator = family_registry.resolve_symbol(validator_symbol)
         contract = validator(model_data, contract)
 
-        # Generation 19 admits only the composed-product host artifact.
+        # The composition admits only the composed-product host artifact.
         generator = GENERATOR
         render_function = render_jit_mh1_host_plugin_v7
         plugin_abi = (MH1_HOST_PLUGIN_V7_ABI, MH1_HOST_PLUGIN_V7_ABI_VERSION)

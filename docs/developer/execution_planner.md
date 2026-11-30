@@ -87,7 +87,7 @@ then requires the artifact those implementations were qualified against.
 Capabilities are declared honestly per backend, and a capability a backend
 cannot serve is reported false instead of silently degraded.
 
-### Generation-19 MH-1 artifact boundary
+### MH-1 artifact boundary
 
 The current generated host contract is **ABI v7**. It is count-agnostic: the
 descriptor carries tables sized to the validated contract's
@@ -103,9 +103,9 @@ device schedule advertises alias safety: exact input/output or
 input/input-adjoint aliases are rejected before launch.
 
 The current model-specific device module is **ABI v5**, paired with launch-plan
-schema `/6`, plan version 6, and JIT generation 19. Common device M0/M1 modules
+schema `/6`, plan version 6, and JIT generation 20. Common device M0/M1 modules
 retain their separately versioned operator ABI. Host ABIs v3-v6 are historical
-or private compatibility layouts: the generation-19 public loaders fail closed
+or private compatibility layouts: the public loaders fail closed
 for v5 and v6, and the frontend prepares v7 only. They must not be described as
 alternative live routes or selected from `interaction_count`.
 

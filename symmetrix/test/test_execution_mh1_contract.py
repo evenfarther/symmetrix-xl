@@ -2371,3 +2371,58 @@ def test_mh1_checkpoint_extraction_embeds_contract_when_available():
     contract = data["execution_contracts"][MH1_CONTRACT_KEY]
     assert normalize_execution_mh1_contract(contract) == contract
     assert len(contract["interactions"]) == 2
+
+
+def _mh1_spline_r_reverse_kernels(source):
+    import re
+
+    starts = [
+        (source.rfind("\n", 0, match.start()) + 1, match.group(1))
+        for match in re.finditer(r"\nvoid (\w+)\(", source)
+    ]
+    return [
+        source[start : starts[index + 1][0] if index + 1 < len(starts) else None]
+        for index, (start, name) in enumerate(starts)
+        if re.fullmatch(r"symmetrix_execution_mh1_spline_r_reverse_kernel_\d+", name)
+    ]
+
+
+def test_mh1_spline_r_reverse_commits_the_block_sum_with_one_protocol(
+    mh1_node_definition,
+):
+    contract = make_execution_mh1_v4_contract(mh1_node_definition)
+    hip_target = {
+        "architecture": "gfx1201",
+        "target_features": [],
+        "compiler_offload_target": "gfx1201",
+        "native_subgroup_width": 32,
+        "compute_unit_count": 64,
+    }
+    sources = {
+        "cuda": mh1_codegen.render_execution_mh1_cuda_module_v4(contract, 86),
+        "hip": mh1_codegen.render_execution_mh1_hip_module_v4(contract, hip_target),
+    }
+    for backend, source in sources.items():
+        kernels = _mh1_spline_r_reverse_kernels(source)
+        assert kernels
+        for kernel in kernels:
+            # Thread 0 adds the two wave partials of the 64-thread block.
+            assert "block_force_" not in kernel
+            assert "if (threadIdx.x == 0) {" in kernel
+            for axis in "xyz":
+                assert f"(force_{axis}_partials[1] + Scalar(0))" in kernel
+            start = kernel.index("for (std::int32_t scheduled")
+            loop = kernel[start : kernel.index("\n    }\n}", start)]
+            assert "continue;" not in loop
+            if backend == "hip":
+                # The loader supplies retained gradients. The partial and
+                # trailing barriers precede the source barrier.
+                assert loop.count("__syncthreads();") == 3
+                assert "direct_gradients" not in kernel
+                assert "harmonics_gradients == nullptr" not in kernel
+            else:
+                # Preserve the general CUDA packet and its scratch allocation.
+                # Removing the gradient path raises register use on sm_86.
+                assert loop.count("__syncthreads();") == 4
+                assert "direct_gradients" in kernel
+                assert "harmonics_gradients == nullptr" in kernel

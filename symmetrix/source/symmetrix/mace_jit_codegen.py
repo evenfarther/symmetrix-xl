@@ -1963,6 +1963,58 @@ void {kernel_name}({edge_type} args)
 }}"""
 
 
+def _r1_block_sum(partials: str, subgroup_count: int, subgroup_width: int) -> str:
+    """Lane 0's value of the padded block butterfly over the wave partials.
+
+    The butterfly seeds the first ``subgroup_count`` lanes of one wave with the
+    wave partials and the other lanes with +0, then adds the value ``offset``
+    lanes up for ``offset`` = width/2 .. 1.  With at most width/2 partials,
+    lane 0 only ever adds partial sums that hold a real partial, or +0.  Adding
+    +0 maps -0 to +0 and leaves every other value unchanged, so each partial
+    ``p`` enters as ``p + 0`` and the later +0 adds change nothing.  The
+    expression keeps the butterfly's pairs in its order with one ``+ Scalar(0)``
+    on each partial, so every non-NaN result has the butterfly's bits, signed
+    zeros and infinities included; a NaN partial gives a NaN result in both.
+    The modules are compiled without fast-math, which keeps ``x + 0`` (it
+    differs from ``x`` at -0).
+    """
+
+    if not 0 < subgroup_count <= subgroup_width // 2:
+        raise ValueError("the block sum needs 1 to half-subgroup-width partials")
+    values = {
+        index: f"({partials}[{index}] + Scalar(0))" for index in range(subgroup_count)
+    }
+    offset = subgroup_width // 2
+    while offset:
+        pairs = {}
+        for index in range(offset):
+            low, high = values.get(index), values.get(index + offset)
+            if low is not None:
+                pairs[index] = low if high is None else f"({low} + {high})"
+        values = pairs
+        offset //= 2
+    return values[0]
+
+
+def _render_r1_block_force_commit(
+    directed_forces: str, subgroup_count: int, subgroup_width: int
+) -> str:
+    """Thread 0 subtracts the block sum of the wave force partials from the
+    edge's three directed-force components (after the partial barrier)."""
+
+    return (
+        "            if (threadIdx.x == 0) {\n"
+        + "".join(
+            f"                {directed_forces}[coordinate_offset{index}] -=\n"
+            "                    static_cast<double>("
+            + _r1_block_sum(f"force_{axis}_partials", subgroup_count, subgroup_width)
+            + ");\n"
+            for axis, index in (("x", ""), ("y", " + 1"), ("z", " + 2"))
+        )
+        + "            }\n"
+    )
+
+
 def _render_r1_fused_reverse_kernel(
     path_rows,
     *,
@@ -1988,9 +2040,12 @@ def _render_r1_fused_reverse_kernel(
     filter_inactive_edges: bool = True,
     shared_source_features: bool = False,
     apply_edge_weights: bool = False,
+    retained_gradients: bool = False,
 ) -> str:
     if channel_tiled and (channel_tile_size is None or channel_tile_size <= 0):
         raise ValueError("channel-tiled reverse requires a positive tile size")
+    if retained_gradients and channel_tiled:
+        raise ValueError("the retained fused reverse is not channel-tiled")
     if compact_source_ids and not compact_source_owners:
         raise ValueError("compact source IDs require compact source owners")
     prefix = 'extern "C" __global__' if exported else "__global__"
@@ -2186,15 +2241,6 @@ def _render_r1_fused_reverse_kernel(
     shuffle_x = dialect.shuffle_down("local_force_x", "offset", str(subgroup_width))
     shuffle_y = dialect.shuffle_down("local_force_y", "offset", str(subgroup_width))
     shuffle_z = dialect.shuffle_down("local_force_z", "offset", str(subgroup_width))
-    block_shuffle_x = dialect.shuffle_down(
-        "block_force_x", "offset", str(subgroup_width)
-    )
-    block_shuffle_y = dialect.shuffle_down(
-        "block_force_y", "offset", str(subgroup_width)
-    )
-    block_shuffle_z = dialect.shuffle_down(
-        "block_force_z", "offset", str(subgroup_width)
-    )
     source_extent = (
         "(source_args.source_owner_count > 0"
         " ? source_args.source_owner_count : source_args.num_nodes)"
@@ -2351,6 +2397,88 @@ def _render_r1_fused_reverse_kernel(
         direct_gradient_guard = ""
         contraction_open = ""
         contraction_close = ""
+
+    # The y-only edge protocol.  On a y-only packet thread 0 writes the edge's
+    # harmonic gradients to shared scratch before the gradient barrier.
+    # Every thread reads them before the partial barrier. Thread 0 reads the
+    # wave partials after it. The next edge writes the scratch after the
+    # partial barrier and its wave partials after its own gradient barrier.
+    # Thread 0 reaches that gradient barrier after committing this edge's force,
+    # so no trailing barrier is needed.
+    # The source values of the last edge are ordered by its partial barrier and
+    # by the source barrier.  An inactive edge adds nothing to the source and
+    # subtracts +0 from its force (x - (+0) = x), so a y-only packet skips it
+    # whole; one block walks one edge at a time and the packet kind is uniform
+    # over the launch, so every thread takes the same branch.  Packets that
+    # carry gradients have no gradient barrier and keep every edge and the
+    # trailing barrier.
+    if retained_gradients:
+        y_only_declaration = ""
+        y_only_test = "harmonics_gradients == nullptr"
+        skip_inactive = ""
+        trailing_barrier = "            __syncthreads();\n"
+    else:
+        y_only_declaration = "    const bool y_only = harmonics_gradients == nullptr;\n"
+        y_only_test = "y_only"
+        skip_inactive = "if (y_only && !edge_active) continue;"
+        trailing_barrier = (
+            "            if (!y_only)\n                __syncthreads();\n"
+        )
+    if filter_inactive_edges and skip_inactive:
+        edge_setup += "\n            " + skip_inactive
+
+    def unit_quotient(index: str) -> str:
+        # The direction of one edge component: the stored unit value, or the
+        # double coordinate divided by the double radius, rounded once.
+        return (
+            f"{coordinate_guard}edge_args.coordinates_are_unit != 0\n"
+            "                ? static_cast<Scalar>(reinterpret_cast<const float*>"
+            f"(edge_args.xyz)[coordinate_offset{index}])\n"
+            "                : static_cast<Scalar>(reinterpret_cast<const double*>"
+            f"(edge_args.xyz)[coordinate_offset{index}]\n"
+            "                    / edge_args.radius[edge]);\n"
+        )
+
+    gradients_open = (
+        "            const Scalar* edge_gradients;\n"
+        f"            if ({y_only_test}) {{\n"
+        f"                if (threadIdx.x == 0{direct_gradient_guard})\n"
+        "                    direct_harmonic_gradients(\n"
+        "                        edge_args.xyz, edge_args.coordinate_scalar_size,\n"
+        "                        edge_args.coordinates_are_unit, coordinate_offset,\n"
+        "                        edge_args.radius[edge], direct_gradients);\n"
+    )
+    gradients_close = (
+        "                edge_gradients = direct_gradients;\n"
+        "            } else {\n"
+        "                edge_gradients = harmonics_gradients + gradient_offset;\n"
+        "            }\n"
+    )
+    if retained_gradients:
+        # The packet carries the harmonic gradients: no direct-gradient array.
+        direction_and_gradients = (
+            "".join(
+                f"            const Scalar {axis}_over_r = " + unit_quotient(index)
+                for axis, index in (("x", ""), ("y", " + 1"), ("z", " + 2"))
+            )
+            + "            const Scalar* edge_gradients = harmonics_gradients"
+            " + gradient_offset;\n"
+        )
+    else:
+        direction_and_gradients = (
+            "".join(
+                f"            const Scalar {axis}_over_r = " + unit_quotient(index)
+                for axis, index in (("x", ""), ("y", " + 1"), ("z", " + 2"))
+            )
+            + gradients_open
+            + "                __syncthreads();\n"
+            + gradients_close
+        )
+    direct_gradient_declaration = (
+        ""
+        if retained_gradients
+        else f"\n    __shared__ Scalar direct_gradients[{3 * edge_harmonics}];"
+    )
     return f"""{prefix} __launch_bounds__(reverse_threads_per_block)
 void {kernel_name}({source_type} source_args, {edge_type} edge_args)
 {{
@@ -2358,15 +2486,14 @@ void {kernel_name}({source_type} source_args, {edge_type} edge_args)
 {source_feature_declaration.rstrip()}
     __shared__ Scalar force_x_partials[{subgroup_count}];
     __shared__ Scalar force_y_partials[{subgroup_count}];
-    __shared__ Scalar force_z_partials[{subgroup_count}];
-    __shared__ Scalar direct_gradients[{3 * edge_harmonics}];
+    __shared__ Scalar force_z_partials[{subgroup_count}];{direct_gradient_declaration}
     const std::int32_t lane = threadIdx.x % {subgroup_width};
     const std::int32_t subgroup = threadIdx.x / {subgroup_width};
     const auto* harmonics_values =
         static_cast<const Scalar*>(edge_args.harmonics_values);
     const auto* harmonics_gradients =
         static_cast<const Scalar*>(edge_args.harmonics_gradients);
-    const auto* neighbor_features =
+{y_only_declaration}    const auto* neighbor_features =
         static_cast<const Scalar*>(edge_args.neighbor_features);
     auto* source_adjoint = static_cast<Scalar*>(source_args.source_adjoint);
     for (std::int64_t source_index = blockIdx.x;
@@ -2387,31 +2514,7 @@ void {kernel_name}({source_type} source_args, {edge_type} edge_args)
                 static_cast<std::size_t>(3) * edge_offset;
             const std::size_t source_offset =
                 static_cast<std::size_t>(source) * {source_harmonics};
-            const Scalar x_over_r = {coordinate_guard}edge_args.coordinates_are_unit != 0
-                ? static_cast<Scalar>(reinterpret_cast<const float*>(edge_args.xyz)[coordinate_offset])
-                : static_cast<Scalar>(reinterpret_cast<const double*>(edge_args.xyz)[coordinate_offset]
-                    / edge_args.radius[edge]);
-            const Scalar y_over_r = {coordinate_guard}edge_args.coordinates_are_unit != 0
-                ? static_cast<Scalar>(reinterpret_cast<const float*>(edge_args.xyz)[coordinate_offset + 1])
-                : static_cast<Scalar>(reinterpret_cast<const double*>(edge_args.xyz)[coordinate_offset + 1]
-                    / edge_args.radius[edge]);
-            const Scalar z_over_r = {coordinate_guard}edge_args.coordinates_are_unit != 0
-                ? static_cast<Scalar>(reinterpret_cast<const float*>(edge_args.xyz)[coordinate_offset + 2])
-                : static_cast<Scalar>(reinterpret_cast<const double*>(edge_args.xyz)[coordinate_offset + 2]
-                    / edge_args.radius[edge]);
-            const Scalar* edge_gradients;
-            if (harmonics_gradients == nullptr) {{
-                if (threadIdx.x == 0{direct_gradient_guard})
-                    direct_harmonic_gradients(
-                        edge_args.xyz, edge_args.coordinate_scalar_size,
-                        edge_args.coordinates_are_unit, coordinate_offset,
-                        edge_args.radius[edge], direct_gradients);
-                __syncthreads();
-                edge_gradients = direct_gradients;
-            }} else {{
-                edge_gradients = harmonics_gradients + gradient_offset;
-            }}
-            Scalar local_force_x = Scalar(0);
+{direction_and_gradients}            Scalar local_force_x = Scalar(0);
             Scalar local_force_y = Scalar(0);
             Scalar local_force_z = Scalar(0);
 {contraction_open.rstrip()}
@@ -2431,30 +2534,7 @@ void {kernel_name}({source_type} source_args, {edge_type} edge_args)
                 force_z_partials[subgroup] = local_force_z;
             }}
             __syncthreads();
-            if (subgroup == 0) {{
-                Scalar block_force_x =
-                    lane < {subgroup_count} ? force_x_partials[lane] : Scalar(0);
-                Scalar block_force_y =
-                    lane < {subgroup_count} ? force_y_partials[lane] : Scalar(0);
-                Scalar block_force_z =
-                    lane < {subgroup_count} ? force_z_partials[lane] : Scalar(0);
-                for (std::int32_t offset = {subgroup_width // 2}; offset > 0;
-                     offset /= 2) {{
-                    block_force_x += {block_shuffle_x};
-                    block_force_y += {block_shuffle_y};
-                    block_force_z += {block_shuffle_z};
-                }}
-                if (lane == 0) {{
-                    edge_args.directed_forces[coordinate_offset] -=
-                        static_cast<double>(block_force_x);
-                    edge_args.directed_forces[coordinate_offset + 1] -=
-                        static_cast<double>(block_force_y);
-                    edge_args.directed_forces[coordinate_offset + 2] -=
-                        static_cast<double>(block_force_z);
-                }}
-            }}
-            __syncthreads();
-        }}
+{_render_r1_block_force_commit("edge_args.directed_forces", subgroup_count, subgroup_width)}{trailing_barrier}        }}
         {source_store}
         __syncthreads();
     }}
@@ -2757,15 +2837,6 @@ def _render_projected_reverse_kernel(
     shuffle_x = dialect.shuffle_down("local_force_x", "offset", str(subgroup_width))
     shuffle_y = dialect.shuffle_down("local_force_y", "offset", str(subgroup_width))
     shuffle_z = dialect.shuffle_down("local_force_z", "offset", str(subgroup_width))
-    block_shuffle_x = dialect.shuffle_down(
-        "block_force_x", "offset", str(subgroup_width)
-    )
-    block_shuffle_y = dialect.shuffle_down(
-        "block_force_y", "offset", str(subgroup_width)
-    )
-    block_shuffle_z = dialect.shuffle_down(
-        "block_force_z", "offset", str(subgroup_width)
-    )
     return f"""{prefix} __launch_bounds__(128)
 void {kernel_name}({args_type} args)
 {{
@@ -2851,29 +2922,7 @@ void {kernel_name}({args_type} args)
                 force_z_partials[subgroup] = local_force_z;
             }}
             __syncthreads();
-            if (subgroup == 0) {{
-                Scalar block_force_x = lane < {subgroup_count}
-                    ? force_x_partials[lane] : Scalar(0);
-                Scalar block_force_y = lane < {subgroup_count}
-                    ? force_y_partials[lane] : Scalar(0);
-                Scalar block_force_z = lane < {subgroup_count}
-                    ? force_z_partials[lane] : Scalar(0);
-                for (std::int32_t offset = {subgroup_width // 2}; offset > 0;
-                     offset /= 2) {{
-                    block_force_x += {block_shuffle_x};
-                    block_force_y += {block_shuffle_y};
-                    block_force_z += {block_shuffle_z};
-                }}
-                if (lane == 0) {{
-                    args.directed_forces[coordinate_offset] -=
-                        static_cast<double>(block_force_x);
-                    args.directed_forces[coordinate_offset + 1] -=
-                        static_cast<double>(block_force_y);
-                    args.directed_forces[coordinate_offset + 2] -=
-                        static_cast<double>(block_force_z);
-                }}
-            }}
-            __syncthreads();
+{_render_r1_block_force_commit("args.directed_forces", subgroup_count, subgroup_width)}            __syncthreads();
         }}
         __syncthreads();
     }}

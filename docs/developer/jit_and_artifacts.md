@@ -21,7 +21,7 @@ execution.
 
 ## MACE-MH-1 composition boundary
 
-Generation 19 projects every admitted MH-1 product layer onto the same
+The composition projects every admitted MH-1 product layer onto the same
 canonical M0 contract used by ordinary MACE, except that the final scalar layer
 uses canonical M1. The projected module has type count one and receives an
 explicit zero-filled type-index view; physical element indices never address
@@ -42,11 +42,11 @@ Current device product modules use common operator ABI v3 and production
 schedule `chunk32`. The experimental `tiled128x4-v1` schedule is disabled and
 unqualified. The nonlinear device module uses version 5 and launch plan version
 6; the current host plugin ABI is v7; generated artifacts are JIT generation
-19. Loaders fail closed on a retired
+20. Loaders fail closed on a retired
 generation, ABI, module or plan version, wrong layer/stage, precision, target,
 schedule, topology, or partial module set. The generation-18 monolithic MH-1
 product artifact is historical benchmark evidence only and cannot be rendered
-or loaded as a generation-19 oracle.
+or loaded as a current-generation oracle.
 
 Common M0/M1 product buffers are disjoint. Device M0 uses `table` revision 1,
 `chunk32` revision 2, and `tiled128x4-v1` revision 3 with capability mask
@@ -57,7 +57,7 @@ or input/input-adjoint aliases before launch.
 
 Release records are generation-strict rather than compatibility records: they
 must identify launch-plan schema `/6` and version 6, device module ABI 5, JIT
-generation 19, and `split_phase_composition=true`. The retired generation-18
+generation 20, and `split_phase_composition=true`. The retired generation-18
 `external_product` flag is not accepted as a substitute. Each product record
 also binds `coefficient_count = term_count * channels`; absent manifest fields
 or incomplete component identities invalidate the record.
