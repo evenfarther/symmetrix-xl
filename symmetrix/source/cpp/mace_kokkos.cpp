@@ -632,6 +632,14 @@ void bind_mace_kokkos(py::module_ &m, const char* class_name)
             [] (const MACEKokkos<Precision>& self) {
                 return self.generated_m1_module_reverse_launch_count;
             })
+        .def_property_readonly("atom_force_gather_count",
+            [] (const MACEKokkos<Precision>& self) {
+                return self.atom_force_gather_count;
+            })
+        .def_property_readonly("atom_force_scatter_count",
+            [] (const MACEKokkos<Precision>& self) {
+                return self.atom_force_scatter_count;
+            })
         .def_property_readonly("m1_model_payload_verified",
             [] (const MACEKokkos<Precision>& self) {
                 return self.m1_model_payload_verified;

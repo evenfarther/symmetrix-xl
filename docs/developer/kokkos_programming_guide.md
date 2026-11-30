@@ -591,11 +591,21 @@ Do not write the output during the provisional scan pass.
 
 ### Atomics
 
-Force assembly is a true scatter: many directed edges can update the same
-atom. `MACEKokkos::reduce_node_forces` therefore uses `Kokkos::atomic_add`.
-Atomics are correct but can serialize heavily. Prefer direct ownership or a
-team/segmented reduction when the topology offers one; use atomics when the
-scatter is genuinely irregular and measure their cost.
+Force assembly is a scatter: many directed edges update the same atom. On a
+prepared graph the topology offers ownership, so the atom forces are gathered
+(`mace_atom_force_gather.hpp`): one pass sums each source row's edges over the
+direct source list, and a second subtracts each receiver's contiguous edge
+range. The sums are plain FP64 adds in a fixed order, so the assembly adds no
+run-to-run variation: the same per-edge forces on the same graph give the same
+atom forces at any thread count. The ASE path and the LAMMPS force reductions
+use it on HIP and the host; CUDA keeps the atomic scatter until the gather is
+measured there. The pair style exposes per-rank route counts through
+`symmetrix_force_gather_count` and `symmetrix_force_scatter_count`.
+Without a suitable source list, ASE uses the atomic scatter in
+`MACEKokkos::reduce_node_forces`. LAMMPS uses its inline team scatters,
+including in `no_mpi_message_passing`. Atomics can serialize heavily. Prefer
+direct ownership or a team/segmented reduction when the topology offers one;
+use atomics when the scatter is genuinely irregular and measure their cost.
 
 Never perform a plain `+=` from parallel iterations unless the destination is
 provably lane-private or otherwise disjoint. On CPU SIMD paths, also follow

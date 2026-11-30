@@ -26,6 +26,7 @@
 #include "execution_plan.hpp"
 #include "family_interface.hpp"
 #include "implementation_registry.hpp"
+#include "mace_atom_force_gather.hpp"
 #include "mace_device_backend.hpp"
 #include "mace_model_document.hpp"
 #include "execution_mode.hpp"
@@ -908,6 +909,10 @@ Kokkos::View<double*> standard_r0_density_state;
 std::string standard_r0_model_contract_fingerprint;
 std::string standard_r0_model_semantic_fingerprint;
 std::string standard_r0_model_structure_fingerprint;
+static constexpr bool atom_force_gather_enabled =
+    symmetrix::execution::atom_force_gather_default<Kokkos::DefaultExecutionSpace>();
+std::size_t atom_force_gather_count = 0;
+std::size_t atom_force_scatter_count = 0;
 std::size_t standard_r0_module_launch_count = 0;
 bool standard_r0_density_scale_fused = false;
 void compute_R0(const int num_nodes,

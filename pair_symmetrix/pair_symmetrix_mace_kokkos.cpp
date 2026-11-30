@@ -142,6 +142,10 @@ void *PairSymmetrixMACEKokkos<DeviceType, Precision>::extract(const char *name, 
     return static_cast<void *>(&execution_mpi_hidden_state_reverse_calls);
   if (std::strcmp(name,"symmetrix_graph_rebuild_count") == 0)
     return static_cast<void *>(&execution_graph_rebuild_count);
+  if (std::strcmp(name,"symmetrix_force_gather_count") == 0)
+    return static_cast<void *>(&execution_force_gather_count);
+  if (std::strcmp(name,"symmetrix_force_scatter_count") == 0)
+    return static_cast<void *>(&execution_force_scatter_count);
   if (std::strcmp(name,"symmetrix_geometry_refresh_count") == 0)
     return static_cast<void *>(&execution_geometry_refresh_count);
   if (std::strcmp(name,"symmetrix_geometry_only_update_count") == 0)
@@ -1137,6 +1141,21 @@ void PairSymmetrixMACEKokkos<DeviceType, Precision>::unpack_reverse_comm_kokkos(
 /* ---------------------------------------------------------------------- */
 
 template<class DeviceType, typename Precision>
+bool PairSymmetrixMACEKokkos<DeviceType, Precision>::use_atom_force_gather(
+    const int num_sources, const int num_edges) const
+{
+  return num_sources > 0 && execution_graph_generation != 0
+    && symmetrix::execution::atom_force_gather_admits(
+      mace->atom_force_gather_enabled,
+      mace->execution_direct_source_offsets.extent(0),
+      mace->execution_direct_source_edges.extent(0),
+      static_cast<std::size_t>(num_sources),
+      static_cast<std::size_t>(num_edges));
+}
+
+/* ---------------------------------------------------------------------- */
+
+template<class DeviceType, typename Precision>
 void PairSymmetrixMACEKokkos<DeviceType, Precision>::compute_no_domain_decomposition(int eflag, int vflag)
 {
   ev_init(eflag, vflag, 0);
@@ -1356,30 +1375,44 @@ void PairSymmetrixMACEKokkos<DeviceType, Precision>::compute_no_domain_decomposi
   }
 
   auto mace_node_forces = mace->node_forces;
-  Kokkos::parallel_for("PairSymmetrixMACEKokkos::force_reduction",
-    Kokkos::TeamPolicy<>(num_nodes, Kokkos::AUTO),
-    KOKKOS_LAMBDA (Kokkos::TeamPolicy<>::member_type team_member) {
-      const int ii = team_member.league_rank();
-      const int i = node_indices(ii);
-      double f_x, f_y, f_z;
-      Kokkos::parallel_reduce(
-        Kokkos::TeamThreadRange(team_member, num_neigh(ii)),
-        [&] (const int jj, double& f_x, double& f_y, double& f_z) {
-          const int ij = first_neigh(ii) + jj;
-          const int j = node_indices(neigh_indices(ij));
-          f_x += mace_node_forces(3*ij);
-          f_y += mace_node_forces(3*ij+1);
-          f_z += mace_node_forces(3*ij+2);
-          Kokkos::atomic_add(&f(j,0), mace_node_forces(3*ij));
-          Kokkos::atomic_add(&f(j,1), mace_node_forces(3*ij+1));
-          Kokkos::atomic_add(&f(j,2), mace_node_forces(3*ij+2));
-        }, f_x, f_y, f_z);
-        Kokkos::single(Kokkos::PerTeam(team_member), [&]() {
-          Kokkos::atomic_add(&f(i,0), -f_x);
-          Kokkos::atomic_add(&f(i,1), -f_y);
-          Kokkos::atomic_add(&f(i,2), -f_z);
-        });
-    });
+  if (stable_execution && use_atom_force_gather(num_nodes, num_edges)) {
+    // The receiver list can omit atom types in a hybrid pair style.
+    symmetrix::execution::launch_atom_force_sources(
+      "Gather Source Forces", Kokkos::DefaultExecutionSpace(),
+      num_nodes, mace_node_forces,
+      mace->execution_direct_source_offsets, mace->execution_direct_source_edges,
+      node_indices, f, symmetrix::execution::AtomForceWrite::add);
+    symmetrix::execution::launch_atom_force_receivers(
+      "Gather Receiver Forces", Kokkos::DefaultExecutionSpace(), num_nodes,
+      mace_node_forces, first_neigh, num_neigh, node_indices, f);
+    execution_force_gather_count += 1.0;
+  } else {
+    execution_force_scatter_count += 1.0;
+    Kokkos::parallel_for("PairSymmetrixMACEKokkos::force_reduction",
+      Kokkos::TeamPolicy<>(num_nodes, Kokkos::AUTO),
+      KOKKOS_LAMBDA (Kokkos::TeamPolicy<>::member_type team_member) {
+        const int ii = team_member.league_rank();
+        const int i = node_indices(ii);
+        double f_x, f_y, f_z;
+        Kokkos::parallel_reduce(
+          Kokkos::TeamThreadRange(team_member, num_neigh(ii)),
+          [&] (const int jj, double& f_x, double& f_y, double& f_z) {
+            const int ij = first_neigh(ii) + jj;
+            const int j = node_indices(neigh_indices(ij));
+            f_x += mace_node_forces(3*ij);
+            f_y += mace_node_forces(3*ij+1);
+            f_z += mace_node_forces(3*ij+2);
+            Kokkos::atomic_add(&f(j,0), mace_node_forces(3*ij));
+            Kokkos::atomic_add(&f(j,1), mace_node_forces(3*ij+1));
+            Kokkos::atomic_add(&f(j,2), mace_node_forces(3*ij+2));
+          }, f_x, f_y, f_z);
+          Kokkos::single(Kokkos::PerTeam(team_member), [&]() {
+            Kokkos::atomic_add(&f(i,0), -f_x);
+            Kokkos::atomic_add(&f(i,1), -f_y);
+            Kokkos::atomic_add(&f(i,2), -f_z);
+          });
+      });
+  }
 
   if (vflag_global) {
     Kokkos::View<double*,Kokkos::LayoutRight> v("v", 6);
@@ -2006,7 +2039,20 @@ void PairSymmetrixMACEKokkos<DeviceType, Precision>::compute_mpi_message_passing
         Kokkos::atomic_add(&f(i,1), reduced_forces(3*i+1));
         Kokkos::atomic_add(&f(i,2), reduced_forces(3*i+2));
       });
+  } else if (stable_execution
+      && use_atom_force_gather(num_feature_nodes, num_edges)) {
+    // Source rows include ghosts whose forces are returned by reverse communication.
+    symmetrix::execution::launch_atom_force_sources(
+      "Gather Source Forces", Kokkos::DefaultExecutionSpace(),
+      num_feature_nodes, mace_node_forces,
+      mace->execution_direct_source_offsets, mace->execution_direct_source_edges,
+      Kokkos::View<const int*>(), f, symmetrix::execution::AtomForceWrite::add);
+    symmetrix::execution::launch_atom_force_receivers(
+      "Gather Receiver Forces", Kokkos::DefaultExecutionSpace(), num_nodes,
+      mace_node_forces, first_neigh, num_neigh, node_indices, f);
+    execution_force_gather_count += 1.0;
   } else {
+    execution_force_scatter_count += 1.0;
     Kokkos::parallel_for("Force Reduction",
       Kokkos::TeamPolicy<>(num_nodes, Kokkos::AUTO),
       KOKKOS_LAMBDA (Kokkos::TeamPolicy<>::member_type team_member) {
@@ -2399,6 +2445,7 @@ void PairSymmetrixMACEKokkos<DeviceType, Precision>::compute_no_mpi_message_pass
   }
 
   auto mace_node_forces = mace->node_forces;
+  execution_force_scatter_count += 1.0;
   Kokkos::parallel_for("force reduction",
     Kokkos::TeamPolicy<>(num_local_nodes+num_ghost_nodes, Kokkos::AUTO),
     KOKKOS_LAMBDA (Kokkos::TeamPolicy<>::member_type team_member) {

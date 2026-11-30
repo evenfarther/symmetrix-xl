@@ -4,6 +4,10 @@ All notable changes to Symmetrix-XL are documented in this file.
 
 ## 0.2.1 - Unreleased
 
+- Prepared graphs on HIP and CPU assemble atom forces by source and receiver
+  ownership in ASE and the LAMMPS Kokkos pair style. For a fixed graph and
+  fixed edge forces, the atom-force sum repeats in a fixed order.
+
 ## 0.2.0 - 2026-11-17
 
 ### Execution and JIT
