@@ -373,6 +373,7 @@ def test_display_names_follow_standard_mace_stage_vocabulary(analyzer):
     [
         ("symmetrix_factorized_forward_v1", "interaction_forward"),
         ("symmetrix_factorized_reverse_fused_v1", "r1_reverse"),
+        ("symmetrix_factorized_reverse_fused_retained_v1", "r1_reverse"),
         ("standard_r0::launch_forward<Kokkos::HIP>", "r0_forward"),
         ("standard_r0::launch_coordinate_reverse_edge_owned<16, 16>", "r0_reverse"),
         ("standard_m0::launch_forward<Kokkos::HIP>", "m0_forward"),

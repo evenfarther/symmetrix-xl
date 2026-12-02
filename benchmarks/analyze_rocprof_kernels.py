@@ -285,7 +285,7 @@ CATEGORY_RULES = (
     _rule(
         "standard.r1_reverse",
         "r1_reverse",
-        r"symmetrix_factorized_reverse(?:_fused)?_v1",
+        r"symmetrix_factorized_reverse(?:_fused(?:_retained)?)?_v1",
     ),
     _rule(
         "mh1.edge_reverse_compact_fused",

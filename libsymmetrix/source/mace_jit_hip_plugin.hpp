@@ -54,6 +54,7 @@ public:
     std::string_view contract_fingerprint() const;
     std::int32_t persistent_blocks_per_compute_unit() const;
     std::int32_t r1_reverse_physical_launch_count() const noexcept;
+    int r1_reverse_threads_per_block() const noexcept;
     bool supports_tiled_r1() const noexcept;
     bool supports_projected_r1() const noexcept;
     std::int32_t launch_r1_forward(

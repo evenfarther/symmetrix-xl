@@ -4,6 +4,9 @@ All notable changes to Symmetrix-XL are documented in this file.
 
 ## 0.2.1 - Unreleased
 
+- Specialize the FP32 generated R1 reverse on gfx1201 for the
+  128-channel hidden L = 2 model with retained harmonic gradients.
+
 - Generated R1 reverse kernels reduce wave partials on one thread in the
   existing butterfly order. Y-only packets skip inactive edges and omit
   the trailing edge barrier. Regenerate cached execution artifacts for

@@ -68,6 +68,7 @@ struct HipModuleState {
     void* source = nullptr;
     void* edge = nullptr;
     void* reverse_fused = nullptr;
+    void* reverse_fused_retained = nullptr;
     void* tiled_forward = nullptr;
     void* tiled_reverse = nullptr;
     void* projected_forward = nullptr;
@@ -373,6 +374,15 @@ HipPlugin HipPlugin::load_module(
                 &reverse_fused, module,
                 "symmetrix_factorized_reverse_fused_v1"),
             "hipModuleGetFunction(reverse fused)");
+        // Only modules with a retained-gradient schedule export this symbol.
+        hipFunction_t reverse_fused_retained = nullptr;
+        const auto retained_lookup = hipModuleGetFunction(
+            &reverse_fused_retained, module,
+            "symmetrix_factorized_reverse_fused_retained_v1");
+        if (retained_lookup == hipErrorNotFound)
+            reverse_fused_retained = nullptr;
+        else
+            check_hip(retained_lookup, "hipModuleGetFunction(retained reverse)");
         int tiled_forward_threads = 0;
         int tiled_reverse_threads = 0;
         const auto tiled_lookup = hipModuleGetFunction(
@@ -422,6 +432,9 @@ HipPlugin HipPlugin::load_module(
         validate_function_block_size(path, source, 256);
         validate_function_block_size(path, edge, edge_threads);
         validate_function_block_size(path, reverse_fused, reverse_threads);
+        if (reverse_fused_retained != nullptr)
+            validate_function_block_size(
+                path, reverse_fused_retained, reverse_threads);
         if (tiled_forward != nullptr) {
             validate_function_block_size(
                 path, tiled_forward, tiled_forward_threads);
@@ -443,6 +456,8 @@ HipPlugin HipPlugin::load_module(
         state.source = reinterpret_cast<void*>(source);
         state.edge = reinterpret_cast<void*>(edge);
         state.reverse_fused = reinterpret_cast<void*>(reverse_fused);
+        state.reverse_fused_retained =
+            reinterpret_cast<void*>(reverse_fused_retained);
         state.tiled_forward = reinterpret_cast<void*>(tiled_forward);
         state.tiled_reverse = reinterpret_cast<void*>(tiled_reverse);
         state.projected_forward = reinterpret_cast<void*>(projected_forward);
@@ -600,6 +615,13 @@ std::int32_t HipPlugin::r1_reverse_physical_launch_count() const noexcept
     const auto capabilities = descriptor_ == nullptr ? 0u : descriptor_->capabilities;
     return (capabilities&SYMMETRIX_JIT_HIP_R1_FUSED_REVERSE_LAUNCH_V1)
         == 0 ? 2 : 1;
+}
+
+int HipPlugin::r1_reverse_threads_per_block() const noexcept
+{
+    if (module_state_ != nullptr && module_state_->reverse_fused != nullptr)
+        return module_state_->reverse_threads_per_block;
+    return 0;
 }
 
 bool HipPlugin::supports_tiled_r1() const noexcept
@@ -847,9 +869,16 @@ std::int32_t HipPlugin::launch_r1_coordinate_reverse(
         void* parameters[] = {
             const_cast<SymmetrixJitHipR1SourceArgsV1*>(source_args),
             const_cast<SymmetrixJitHipR1EdgeArgsV1*>(edge_args)};
+        // The retained form reads the packet's harmonic gradients and has no
+        // direct-gradient path, so a y-only packet keeps the fused reverse.
+        const auto fused =
+            module_state_->reverse_fused_retained != nullptr
+                && edge_args->harmonics_gradients != nullptr
+            ? module_state_->reverse_fused_retained
+            : module_state_->reverse_fused;
         check_hip(
             hipModuleLaunchKernel(
-                reinterpret_cast<hipFunction_t>(module_state_->reverse_fused),
+                reinterpret_cast<hipFunction_t>(fused),
                 static_cast<unsigned int>(reverse_blocks), 1, 1,
                 static_cast<unsigned int>(
                     module_state_->reverse_threads_per_block), 1, 1,

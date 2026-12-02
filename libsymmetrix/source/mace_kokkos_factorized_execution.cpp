@@ -913,6 +913,10 @@ void MACEKokkos<Precision>::reverse_factorized_direct(
                     persistent_blocks),
                 "Launching the Execution device R1 coordinate-reverse plugin");
             if (num_edges > 0) {
+#ifdef KOKKOS_ENABLE_HIP
+                kernel_launch_profile_diagnostic_records.at("r1_reverse")
+                    .threads_per_block = jit_device_plugin->r1_reverse_threads_per_block();
+#endif
                 const auto launch_count =
                     jit_device_plugin->r1_reverse_physical_launch_count();
                 factorized_jit_launch_count += launch_count;

@@ -523,6 +523,8 @@ void bind_mace_kokkos(py::module_ &m, const char* class_name)
                     stage["active_blocks_per_compute_unit"] =
                         diagnostic.active_blocks_per_compute_unit;
                     stage["persistent_blocks"] = diagnostic.persistent_blocks;
+                    if (diagnostic.threads_per_block > 0)
+                        stage["threads_per_block"] = diagnostic.threads_per_block;
                     stage["calibration_candidates"] =
                         diagnostic.calibration_candidates;
                     stage["calibration_permitted"] =

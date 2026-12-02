@@ -422,6 +422,10 @@ class LaunchPlan:
     fused_reverse_symbol: str
     ordered_launches: tuple[str, str] = ("forward", "reverse_fused")
     dynamic_shared_memory: int = 0
+    # A fused reverse kernel for packets that carry the harmonic gradients: no
+    # direct-gradient shared array, one dispatcher case per harmonic band.  The
+    # same arithmetic in the same order.  None when the artifact does not carry it.
+    retained_reverse_symbol: str | None = None
 
     def __post_init__(self) -> None:
         if self.schema_version != 2:
@@ -431,13 +435,22 @@ class LaunchPlan:
             not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", symbol) for symbol in symbols
         ):
             raise ValueError("launch plan requires four distinct C symbols")
+        if self.retained_reverse_symbol is not None and (
+            self.retained_reverse_symbol in symbols
+            or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", self.retained_reverse_symbol)
+        ):
+            raise ValueError("retained reverse requires a distinct C symbol")
         if self.ordered_launches != ("forward", "reverse_fused"):
             raise ValueError("fused R1 launch order must be forward/reverse_fused")
         if self.dynamic_shared_memory < 0:
             raise ValueError("dynamic shared memory must be non-negative")
 
     def canonical_json(self) -> str:
-        return canonical_json(asdict(self))
+        data = asdict(self)
+        # Omit the optional symbol when it is absent to preserve artifact identity.
+        if data["retained_reverse_symbol"] is None:
+            del data["retained_reverse_symbol"]
+        return canonical_json(data)
 
 
 @dataclass(frozen=True)
@@ -515,7 +528,39 @@ def gpu_codegen_identity(
     )
 
 
-def _gpu_launch_plan(dialect: GpuDialect, artifact_kind: str) -> LaunchPlan:
+def _r1_module_forms(
+    program: R1Program,
+    dialect: GpuDialect,
+    target: GpuTarget,
+) -> dict:
+    """Select retained gfx1201 FP32 reverse for 128 channels, hidden L=2, edge L=3."""
+
+    contract = program.contract
+    shape = (
+        dialect.backend,
+        program.precision,
+        target.architecture,
+        target.native_subgroup_width,
+        (contract["source_harmonics"]["l_max"] + 1) ** 2,
+        (contract["edge_harmonics"]["l_max"] + 1) ** 2,
+    )
+    if (
+        shape == ("hip", "float32", "gfx1201", 32, 9, 16)
+        and contract["channels"] == 128
+    ):
+        return {
+            "retained_reverse_symbol": (
+                f"symmetrix_factorized_reverse_fused_retained_v{dialect.packet_version}"
+            ),
+        }
+    return {}
+
+
+def _gpu_launch_plan(
+    dialect: GpuDialect,
+    artifact_kind: str,
+    forms: dict | None = None,
+) -> LaunchPlan:
     version = dialect.packet_version
     if artifact_kind == "module":
         symbols = tuple(
@@ -524,11 +569,18 @@ def _gpu_launch_plan(dialect: GpuDialect, artifact_kind: str) -> LaunchPlan:
         )
         fused_reverse_symbol = f"symmetrix_factorized_reverse_fused_v{version}"
     elif artifact_kind == "plugin":
+        if forms:
+            raise ValueError("R1 kernel forms are module entries")
         symbols = tuple(f"r1_{phase}_kernel" for phase in ("forward", "source", "edge"))
         fused_reverse_symbol = "r1_reverse_fused_kernel"
     else:
         raise ValueError("GPU artifact kind must be 'plugin' or 'module'")
-    return LaunchPlan(2, symbols, fused_reverse_symbol)
+    return LaunchPlan(
+        2,
+        symbols,
+        fused_reverse_symbol,
+        **(forms or {}),
+    )
 
 
 def _cuda_codegen_inputs(
@@ -570,7 +622,12 @@ def _cuda_codegen_inputs(
         edge_threads_per_block,
         persistent_blocks_per_compute_unit,
     )
-    return program, target, schedule, _gpu_launch_plan(CUDA_DIALECT, artifact_kind)
+    return (
+        program,
+        target,
+        schedule,
+        _gpu_launch_plan(CUDA_DIALECT, artifact_kind),
+    )
 
 
 def _hip_codegen_inputs(
@@ -605,7 +662,18 @@ def _hip_codegen_inputs(
         edge_threads_per_block,
         persistent_blocks_per_compute_unit,
     )
-    return program, target, schedule, _gpu_launch_plan(HIP_DIALECT, artifact_kind)
+    return (
+        program,
+        target,
+        schedule,
+        _gpu_launch_plan(
+            HIP_DIALECT,
+            artifact_kind,
+            _r1_module_forms(program, HIP_DIALECT, target)
+            if artifact_kind == "module"
+            else None,
+        ),
+    )
 
 
 def factorized_gpu_codegen_identity(
@@ -2041,6 +2109,7 @@ def _render_r1_fused_reverse_kernel(
     shared_source_features: bool = False,
     apply_edge_weights: bool = False,
     retained_gradients: bool = False,
+    harmonic_band_cases: bool = False,
 ) -> str:
     if channel_tiled and (channel_tile_size is None or channel_tile_size <= 0):
         raise ValueError("channel-tiled reverse requires a positive tile size")
@@ -2212,8 +2281,9 @@ def _render_r1_fused_reverse_kernel(
 
     blocks = render_harmonic_bands()
     # A bounded runtime dispatcher prevents RTC compilers from extending live
-    # ranges across the complete unrolled reverse contraction.
-    reverse_path_group_size = 5
+    # ranges across the complete unrolled reverse contraction.  One case per
+    # harmonic band bounds them further, in the same band order.
+    reverse_path_group_size = 1 if harmonic_band_cases else 5
     path_groups = [
         blocks[index : index + reverse_path_group_size]
         for index in range(0, len(blocks), reverse_path_group_size)
@@ -3231,6 +3301,26 @@ def _render_jit_r1_gpu_artifact(
             opaque_pointers=True,
             apply_edge_weights=apply_edge_weights,
         )
+
+    def render_fused_reverse(kernel_name, **form):
+        return _render_r1_fused_reverse_kernel(
+            path_rows,
+            apply_edge_weights=apply_edge_weights,
+            source_type=source_type,
+            edge_type=edge_type,
+            kernel_name=kernel_name,
+            channels=channels,
+            edge_harmonics=edge_harmonics,
+            source_harmonics=source_harmonics,
+            output_components=output_components,
+            subgroup_width=metadata.get("native_subgroup_width", 32),
+            dialect=dialect,
+            exported=exported,
+            shared_source_features=shared_source_features,
+            **form,
+        )
+
+    fused_reverse_text = render_fused_reverse(fused_reverse_kernel)
     source = f"""// Generated by symmetrix.jit_codegen. Do not edit.
 {preamble}
 
@@ -3297,23 +3387,7 @@ constexpr std::int32_t reverse_threads_per_block =
 
 {_render_r1_edge_kernel(edge_type, schedule, edge_kernel, exported=exported)}
 
-{
-        _render_r1_fused_reverse_kernel(
-            path_rows,
-            apply_edge_weights=apply_edge_weights,
-            source_type=source_type,
-            edge_type=edge_type,
-            kernel_name=fused_reverse_kernel,
-            channels=channels,
-            edge_harmonics=edge_harmonics,
-            source_harmonics=source_harmonics,
-            output_components=output_components,
-            subgroup_width=metadata.get("native_subgroup_width", 32),
-            dialect=dialect,
-            exported=exported,
-            shared_source_features=shared_source_features,
-        )
-    }
+{fused_reverse_text}
 {
         (
             _render_tiled_forward_kernel(
@@ -3421,7 +3495,19 @@ symmetrix_factorized_persistent_blocks_per_compute_unit =
 symmetrix_factorized_edge_logical_subgroup_width =
     {schedule.edge_logical_subgroup_width};
 """
-        return source + constants
+        retained_reverse = ""
+        if launch_plan.retained_reverse_symbol is not None:
+            # The loader selects this symbol for packets with harmonic gradients.
+            retained_reverse = (
+                "\n"
+                + render_fused_reverse(
+                    launch_plan.retained_reverse_symbol,
+                    retained_gradients=True,
+                    harmonic_band_cases=True,
+                )
+                + "\n"
+            )
+        return source + constants + retained_reverse
     source += f"""
 
 inline std::int32_t launch_blocks(

@@ -10,6 +10,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from .targets import HIP_TARGETS, normalize_hip_target
+
 _BUILD_ROOT = Path(__file__).resolve().parents[2]
 _SOURCE_PACKAGE_CANDIDATES = (
     _BUILD_ROOT / "symmetrix" / "source" / "symmetrix",
@@ -122,6 +124,12 @@ def render_generated_m1_operator(
     )
 
 
+def _hip_r1_build_target(target: str) -> dict[str, str | int]:
+    raw = target.strip().lower()
+    width = HIP_TARGETS[normalize_hip_target(raw)].native_subgroup_width
+    return {"raw_agent_target": raw, "native_subgroup_width": width}
+
+
 def generated_r1_metadata(
     contract: Mapping[str, Any],
     *,
@@ -146,7 +154,7 @@ def generated_r1_metadata(
         )
     elif backend == "hip":
         metadata = codegen.factorized_hip_plugin_metadata(
-            contract, target, precision=precision
+            contract, _hip_r1_build_target(target), precision=precision
         )
     else:
         raise ValueError("R1 backend must be host, cuda, or hip")
@@ -175,7 +183,9 @@ def render_generated_r1_operator(
             contract, int(target[3:]), precision=precision
         )
     else:
-        source = codegen.render_jit_r1_hip_module(contract, target, precision=precision)
+        source = codegen.render_jit_r1_hip_module(
+            contract, _hip_r1_build_target(target), precision=precision
+        )
     return source, metadata
 
 

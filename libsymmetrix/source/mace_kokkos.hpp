@@ -80,6 +80,7 @@ struct KernelLaunchProfileDiagnostic {
     int default_blocks_per_compute_unit = 0;
     int active_blocks_per_compute_unit = 0;
     int persistent_blocks = 0;
+    int threads_per_block = 0;
     std::vector<int> calibration_candidates;
     bool calibration_permitted = false;
 };

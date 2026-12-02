@@ -103,6 +103,7 @@ class PairSymmetrixMACEKokkos : public Pair, public KokkosBase {
   int execution_num_edges = 0;
   std::uint64_t execution_topology_fingerprint = 0;
   double execution_pair_evaluation_count = 0.0;
+  double execution_r1_reverse_threads_per_block = 0.0;
   double execution_pair_seconds = 0.0;
   double execution_timing_enabled = 0.0;
   double execution_mpi_hidden_state_forward_seconds = 0.0;

@@ -118,6 +118,7 @@ def test_every_r1_reverse_kernel_commits_the_block_sum(codegen):
     # reverse uses four (128 threads).
     assert counts["symmetrix_factorized_projected_reverse"] == {4}
     assert counts["symmetrix_factorized_reverse_fused"] == {2}
+    assert "symmetrix_factorized_reverse_fused_retained" in counts
     assert counts["r1_reverse_fused_kernel"] == {2}
 
 
@@ -235,7 +236,10 @@ def test_y_only_packets_skip_inactive_edges_without_a_trailing_barrier(codegen):
             seen.add(family)
             barriers = _barriers_per_edge(name, kernel)
             edge = _edge_body(kernel)
-            if family in ("symmetrix_factorized_projected_reverse",):
+            if family in (
+                "symmetrix_factorized_reverse_fused_retained",
+                "symmetrix_factorized_projected_reverse",
+            ):
                 # Packets with gradients: the partial and trailing barriers.
                 assert barriers["retained"] == 2, (key, name)
                 assert "continue;" not in edge and "y_only" not in kernel, (key, name)
@@ -246,6 +250,7 @@ def test_y_only_packets_skip_inactive_edges_without_a_trailing_barrier(codegen):
                 assert "if (y_only && !edge_active) continue;" in edge, (key, name)
     assert {
         "symmetrix_factorized_reverse_fused",
+        "symmetrix_factorized_reverse_fused_retained",
         "symmetrix_factorized_tiled_reverse",
         "symmetrix_factorized_projected_reverse",
         "r1_reverse_fused_kernel",

@@ -4,37 +4,26 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import re
+import sys
 import time
 from pathlib import Path
 from typing import Any
 
-if __package__ in (None, ""):
-    _adapter_path = Path(__file__).with_name("generated_operator_codegen.py")
-    _adapter_spec = importlib.util.spec_from_file_location(
-        "_symmetrix_generated_operator_build_adapter", _adapter_path
-    )
-    if _adapter_spec is None or _adapter_spec.loader is None:
-        raise ImportError(f"cannot load generated operator adapter {_adapter_path}")
-    _adapter = importlib.util.module_from_spec(_adapter_spec)
-    _adapter_spec.loader.exec_module(_adapter)
-    load_build_source_module = _adapter.load_build_source_module
-    generated_r1_metadata = _adapter.generated_r1_metadata
-    render_generated_m0_operator = _adapter.render_generated_m0_operator
-    render_generated_m1_operator = _adapter.render_generated_m1_operator
-    render_generated_r0_operator = _adapter.render_generated_r0_operator
-    render_generated_r1_operator = _adapter.render_generated_r1_operator
-else:
-    from .generated_operator_codegen import (
-        generated_r1_metadata,
-        load_build_source_module,
-        render_generated_m0_operator,
-        render_generated_m1_operator,
-        render_generated_r0_operator,
-        render_generated_r1_operator,
-    )
+if not __package__:
+    # CMake executes this file directly, so expose its build-tool package.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    __package__ = "_symmetrix_build"
+
+from .generated_operator_codegen import (
+    generated_r1_metadata,
+    load_build_source_module,
+    render_generated_m0_operator,
+    render_generated_m1_operator,
+    render_generated_r0_operator,
+    render_generated_r1_operator,
+)
 
 
 _SOURCE_SHA256 = re.compile(r"[0-9a-f]{64}\Z")

@@ -124,6 +124,14 @@ template<class DeviceType, typename Precision>
 void *PairSymmetrixMACEKokkos<DeviceType, Precision>::extract(const char *name, int &dim)
 {
   dim = 0;
+  if (std::strcmp(name,"symmetrix_r1_reverse_threads_per_block") == 0 && mace) {
+    execution_r1_reverse_threads_per_block = 0;
+    for (const auto& launch : mace->kernel_launch_profile_diagnostics()) {
+      if (launch.stage == "r1_reverse")
+        execution_r1_reverse_threads_per_block = launch.threads_per_block;
+    }
+    return static_cast<void *>(&execution_r1_reverse_threads_per_block);
+  }
   if (std::strcmp(name,"symmetrix_pair_evaluation_count") == 0)
     return static_cast<void *>(&execution_pair_evaluation_count);
   if (std::strcmp(name,"symmetrix_pair_seconds") == 0)

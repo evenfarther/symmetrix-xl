@@ -25,19 +25,26 @@ CUDA_TARGETS = {
     "sm120": "BLACKWELL120",
 }
 
+
+@dataclass(frozen=True)
+class HipTarget:
+    kokkos_trait: str
+    native_subgroup_width: int
+
+
 # The exact compiler target is retained independently from the Kokkos trait.
 # gfx1151 is the qualified compatibility mapping used by the pinned Kokkos.
 HIP_TARGETS = {
-    "gfx906": "AMD_GFX906",
-    "gfx908": "AMD_GFX908",
-    "gfx90a": "AMD_GFX90A",
-    "gfx940": "AMD_GFX940",
-    "gfx942": "AMD_GFX942",
-    "gfx1030": "AMD_GFX1030",
-    "gfx1100": "AMD_GFX1100",
-    "gfx1103": "AMD_GFX1103",
-    "gfx1151": "AMD_GFX1100",
-    "gfx1201": "AMD_GFX1201",
+    "gfx906": HipTarget("AMD_GFX906", 64),
+    "gfx908": HipTarget("AMD_GFX908", 64),
+    "gfx90a": HipTarget("AMD_GFX90A", 64),
+    "gfx940": HipTarget("AMD_GFX940", 64),
+    "gfx942": HipTarget("AMD_GFX942", 64),
+    "gfx1030": HipTarget("AMD_GFX1030", 32),
+    "gfx1100": HipTarget("AMD_GFX1100", 32),
+    "gfx1103": HipTarget("AMD_GFX1103", 32),
+    "gfx1151": HipTarget("AMD_GFX1100", 32),
+    "gfx1201": HipTarget("AMD_GFX1201", 32),
 }
 
 
@@ -120,7 +127,7 @@ def cuda_architecture(requested: str, detected: str) -> Architecture:
 
 def hip_architecture(requested: str, detected: str) -> Architecture:
     target = normalize_hip_target(detected if requested == "auto" else requested)
-    return Architecture(requested, target, HIP_TARGETS[target], target)
+    return Architecture(requested, target, HIP_TARGETS[target].kokkos_trait, target)
 
 
 def cpu_architecture(requested: str) -> Architecture:

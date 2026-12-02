@@ -35,8 +35,10 @@ SUPERPROJECT_ARCHIVE_PATHS = (
 )
 
 SDIST_BUILD_TOOL_FILES = (
+    "command.py",
     "generated_operator_codegen.py",
     "prebuilt_operator_artifacts.py",
+    "targets.py",
 )
 
 VENDOR_LICENSE_PATTERNS = ("LICENSE*", "LICENCE*", "COPYING*")
@@ -69,8 +71,10 @@ REQUIRED_SDIST_MEMBERS = (
     "libsymmetrix/external/kokkos-fft/LICENSES/Apache-2.0.txt",
     "libsymmetrix/external/sphericart/sphericart/CMakeLists.txt",
     "libsymmetrix/external/json/CMakeLists.txt",
+    "tools/_symmetrix_build/command.py",
     "tools/_symmetrix_build/generated_operator_codegen.py",
     "tools/_symmetrix_build/prebuilt_operator_artifacts.py",
+    "tools/_symmetrix_build/targets.py",
 )
 
 FORBIDDEN_SDIST_COMPONENTS = frozenset(
